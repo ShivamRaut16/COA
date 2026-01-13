@@ -1,0 +1,1481 @@
+; 64-bit Arithmetic Operations (Addition, Subtraction, Multiplication, Division)
+
+%macro WRITE 2
+    push rax
+    push rdi
+    push rsi
+    push rdx
+    mov rax, 1
+    mov rdi, 1
+    mov rsi, %1
+    mov rdx, %2
+    syscall
+    pop rdx
+    pop rsi
+    pop rdi
+    pop rax
+%endmacro
+
+%macro READ 2
+    push rdi
+    push rsi
+    push rdx
+    mov rax, 0
+    mov rdi, 0
+    mov rsi, %1
+    mov rdx, %2
+    syscall
+    pop rdx
+    pop rsi
+    pop rdi
+%endmacro
+
+%macro EXIT 0
+    mov rax, 60
+    mov rdi, 0
+    syscall
+%endmacro
+
+section .data
+menu db 10,"1-Addition",10
+     db "2-Subtraction",10
+     db "3-Multiplication",10
+     db "4-Division",10
+     db "5-Exit",10
+     db "Enter your choice: "
+menulen equ $-menu
+
+msg1 db 10,"Enter first number (hex, up to 16 digits): "
+len1 equ $-msg1
+
+msg2 db "Enter second number (hex, up to 16 digits): "
+len2 equ $-msg2
+
+msg3 db 10,"Addition result: "
+len3 equ $-msg3
+
+msg4 db 10,"Subtraction result: "
+len4 equ $-msg4
+
+msg5 db 10,"Multiplication result (high:low): "
+len5 equ $-msg5
+
+msg6 db 10,"Quotient: "
+len6 equ $-msg6
+
+msg7 db 10,"Remainder: "
+len7 equ $-msg7
+
+msg8 db 10,"Invalid choice!",10
+len8 equ $-msg8
+
+msg9 db 10,"Error: Division by zero!",10
+len9 equ $-msg9
+
+space db " : "
+spacelen equ $-space
+
+newline db 10
+nllen equ $-newline
+
+section .bss
+a         resq 1
+b         resq 1
+c         resq 1
+d         resq 1
+char_buff resb 17
+actl      resq 1
+choice    resb 2
+
+section .text
+global _start
+
+_start:
+    WRITE msg1, len1
+    call input
+    cmp rax, 0
+    je _start
+    mov [a], rbx
+
+    WRITE msg2, len2
+    call input
+    cmp rax, 0
+    je _start
+    mov [b], rbx
+
+printmenu:
+    WRITE menu, menulen
+    READ choice, 2
+
+    cmp byte [choice], '1'
+    je addition
+    cmp byte [choice], '2'
+    je subtraction
+    cmp byte [choice], '3'
+    je multiplication
+    cmp byte [choice], '4'
+    je division
+    cmp byte [choice], '5'
+    je exit
+
+    WRITE msg8, len8
+    jmp printmenu
+
+addition:
+    mov rax, [a]
+    add rax, [b]
+    mov [c], rax
+    WRITE msg3, len3
+    mov rbx, [c]
+    call output
+    WRITE newline, nllen
+    jmp printmenu
+
+subtraction:
+    mov rax, [a]
+    sub rax, [b]
+    mov [c], rax
+    WRITE msg4, len4
+    mov rbx, [c]
+    call output
+    WRITE newline, nllen
+    jmp printmenu
+
+multiplication:
+    mov rax, [a]
+    mul qword [b]
+    mov [c], rdx    ; High 64 bits
+    mov [d], rax    ; Low 64 bits
+    WRITE msg5, len5
+    mov rbx, [c]
+    call output
+    WRITE space, spacelen
+    mov rbx, [d]
+    call output
+    WRITE newline, nllen
+    jmp printmenu
+
+division:
+    mov rax, [b]
+    test rax, rax
+    jz division_error
+    xor rdx, rdx
+    mov rax, [a]
+    div qword [b]
+    mov [c], rax    ; Quotient
+    mov [d], rdx    ; Remainder
+    WRITE msg6, len6
+    mov rbx, [c]
+    call output
+    WRITE msg7, len7
+    mov rbx, [d]
+    call output
+    WRITE newline, nllen
+    jmp printmenu
+
+division_error:
+    WRITE msg9, len9
+    jmp printmenu
+
+exit:
+    EXIT
+
+; Input hexadecimal number with validation
+input:
+    READ char_buff, 17
+    dec rax
+    cmp rax, 0
+    jle input_error
+    cmp rax, 16
+    jg input_error
+    
+    mov [actl], rax
+    mov rsi, char_buff
+    xor rbx, rbx
+
+up:
+    shl rbx, 4
+    mov dl, byte [rsi]
+    
+    ; Validate hex digit
+    cmp dl, '0'
+    jb input_error
+    cmp dl, '9'
+    jbe digit_ok
+    cmp dl, 'A'
+    jb input_error
+    cmp dl, 'F'
+    jbe uppercase
+    cmp dl, 'a'
+    jb input_error
+    cmp dl, 'f'
+    ja input_error
+    
+    ; Lowercase hex
+    sub dl, 32      ; Convert to uppercase
+    
+uppercase:
+    sub dl, 7
+    
+digit_ok:
+    sub dl, '0'
+    add rbx, rdx
+    inc rsi
+    dec qword [actl]
+    jnz up
+    mov rax, 1      ; Success flag
+    ret
+
+input_error:
+    mov rax, 0      ; Error flag
+    ret
+
+; Output hexadecimal number
+output:
+    push rsi
+    push rcx
+    push rdx
+    mov rsi, char_buff
+    mov rcx, 16
+
+above:	
+    rol rbx, 4
+    mov dl, bl
+    and dl, 0Fh
+    cmp dl, 9
+    jbe add30
+    add dl, 7
+add30:
+    add dl, '0'
+    mov byte [rsi], dl
+    inc rsi
+    dec rcx
+    jnz above
+
+    WRITE char_buff, 16
+    pop rdx
+    pop rcx
+    pop rsi
+    ret
+
+
+; BCD to Hex and Hex to BCD Conversion
+
+%macro WRITE 2
+    push rax
+    push rdi
+    push rsi
+    push rdx
+    mov rax, 1
+    mov rdi, 1
+    mov rsi, %1
+    mov rdx, %2
+    syscall
+    pop rdx
+    pop rsi
+    pop rdi
+    pop rax
+%endmacro
+
+%macro READ 2
+    push rdi
+    push rsi
+    push rdx
+    mov rax, 0
+    mov rdi, 0
+    mov rsi, %1
+    mov rdx, %2
+    syscall
+    pop rdx
+    pop rsi
+    pop rdi
+%endmacro
+
+%macro EXIT 0
+    mov rax, 60
+    mov rdi, 0
+    syscall
+%endmacro
+
+section .data
+menu db 10,"1. BCD to Hex",10
+     db "2. Hex to BCD",10
+     db "3. Exit",10
+     db "Enter your choice: "
+menulen equ $-menu
+
+msg1 db "Enter BCD number (up to 19 digits): "
+len1 equ $-msg1
+
+msg2 db 10,"Hex equivalent: "
+len2 equ $-msg2
+
+msg3 db "Enter Hex number (up to 16 digits): "
+len3 equ $-msg3
+
+msg4 db 10,"BCD equivalent: "
+len4 equ $-msg4
+
+msg5 db 10,"Invalid choice!",10
+len5 equ $-msg5
+
+msg6 db 10,"Error: Invalid input!",10
+len6 equ $-msg6
+
+newline db 10
+nllen equ $-newline
+
+section .bss
+res       resq 1
+num       resq 1
+char_buff resb 20
+actl      resq 1
+choice    resb 2
+cnt       resb 1
+x         resb 1
+
+section .text
+global _start
+
+_start:
+
+printmenu:
+    WRITE menu, menulen
+    READ choice, 2
+
+    cmp byte [choice], '1'
+    je bcdtohex
+
+    cmp byte [choice], '2'
+    je hextobcd
+
+    cmp byte [choice], '3'
+    je exit
+
+    WRITE msg5, len5
+    jmp printmenu
+
+; Convert BCD to Hex
+bcdtohex:
+    WRITE msg1, len1
+    READ char_buff, 20
+    dec rax
+    cmp rax, 0
+    jle bcd_error
+    cmp rax, 19
+    jg bcd_error
+    
+    mov [actl], rax
+    mov rsi, char_buff
+    xor rax, rax
+    mov rbx, 10
+
+bcd_loop:
+    mul rbx
+    mov dl, byte [rsi]
+    
+    ; Validate BCD digit (0-9)
+    cmp dl, '0'
+    jb bcd_error
+    cmp dl, '9'
+    ja bcd_error
+    
+    sub dl, '0'
+    add rax, rdx
+    inc rsi
+    dec qword [actl]
+    jnz bcd_loop
+
+    mov [res], rax
+    WRITE msg2, len2
+    mov rbx, [res]
+    call display
+    WRITE newline, nllen
+    jmp printmenu
+
+bcd_error:
+    WRITE msg6, len6
+    jmp printmenu
+
+; Convert Hex to BCD
+hextobcd:
+    WRITE msg3, len3
+    READ char_buff, 17
+    call accept
+    cmp rax, 0
+    je hex_error
+    
+    mov byte [cnt], 0
+    mov [num], rbx
+    mov rbx, 10
+    mov rax, [num]
+    
+    ; Handle zero case
+    test rax, rax
+    jnz convert_loop
+    push '0'
+    inc byte [cnt]
+    jmp display_bcd
+
+convert_loop:
+    xor rdx, rdx
+    div rbx
+    add dl, '0'
+    push rdx
+    inc byte [cnt]
+    test rax, rax
+    jnz convert_loop
+
+display_bcd:
+    WRITE msg4, len4
+
+bcd_display_loop:
+    pop rdx
+    mov byte [x], dl
+    WRITE x, 1
+    dec byte [cnt]
+    jnz bcd_display_loop
+    
+    WRITE newline, nllen
+    jmp printmenu
+
+hex_error:
+    WRITE msg6, len6
+    jmp printmenu
+
+exit:
+    EXIT
+
+; Accept hexadecimal input with validation
+accept:
+    dec rax
+    cmp rax, 0
+    jle accept_error
+    cmp rax, 16
+    jg accept_error
+    
+    mov [actl], rax
+    mov rsi, char_buff
+    xor rbx, rbx
+
+accept_loop:
+    shl rbx, 4
+    mov dl, byte [rsi]
+    
+    ; Validate hex digit
+    cmp dl, '0'
+    jb accept_error
+    cmp dl, '9'
+    jbe accept_digit
+    cmp dl, 'A'
+    jb accept_error
+    cmp dl, 'F'
+    jbe accept_upper
+    cmp dl, 'a'
+    jb accept_error
+    cmp dl, 'f'
+    ja accept_error
+    
+    ; Lowercase hex
+    sub dl, 32
+    
+accept_upper:
+    sub dl, 7
+    
+accept_digit:
+    sub dl, '0'
+    add rbx, rdx
+    inc rsi
+    dec qword [actl]
+    jnz accept_loop
+    mov rax, 1
+    ret
+
+accept_error:
+    mov rax, 0
+    ret
+
+; Display hexadecimal output
+display:
+    push rsi
+    push rcx
+    push rdx
+    mov rsi, char_buff
+    mov rcx, 16
+
+display_loop:
+    rol rbx, 4
+    mov dl, bl
+    and dl, 0Fh
+    cmp dl, 9
+    jbe display_add30
+    add dl, 7
+display_add30:
+    add dl, '0'
+    mov byte [rsi], dl
+    inc rsi
+    dec rcx
+    jnz display_loop
+
+    WRITE char_buff, 16
+    pop rdx
+    pop rcx
+    pop rsi
+    ret
+
+; Multiplication using Successive Addition and Shift-Add Methods
+
+%macro WRITE 2
+    push rax
+    push rdi
+    push rsi
+    push rdx
+    mov rax, 1
+    mov rdi, 1
+    mov rsi, %1
+    mov rdx, %2
+    syscall
+    pop rdx
+    pop rsi
+    pop rdi
+    pop rax
+%endmacro
+
+%macro READ 2
+    push rdi
+    push rsi
+    push rdx
+    mov rax, 0
+    mov rdi, 0
+    mov rsi, %1
+    mov rdx, %2
+    syscall
+    pop rdx
+    pop rsi
+    pop rdi
+%endmacro
+
+%macro EXIT 0
+    mov rax, 60
+    mov rdi, 0
+    syscall
+%endmacro
+
+section .data
+menu db 10,"1. Successive Addition",10
+     db "2. Shift and Add",10
+     db "3. Exit",10
+     db "Enter your choice: "
+menulen equ $-menu
+
+msg1 db "Enter first number (hex): "
+len1 equ $-msg1
+
+msg2 db "Enter second number (hex): "
+len2 equ $-msg2
+
+msg3 db 10,"Result: "
+len3 equ $-msg3
+
+msg4 db 10,"Invalid choice!",10
+len4 equ $-msg4
+
+msg5 db 10,"Error: Invalid hex input!",10
+len5 equ $-msg5
+
+newline db 10
+nllen equ $-newline
+
+section .bss
+p         resq 1
+q         resq 1
+result    resq 1
+temp      resq 1
+char_buff resb 17
+actl      resq 1
+choice    resb 2
+counter   resq 1
+
+section .text
+global _start
+
+_start:
+    WRITE msg1, len1
+    call accept_input
+    cmp rax, 0
+    je _start
+    mov [p], rbx
+
+    WRITE msg2, len2
+    call accept_input
+    cmp rax, 0
+    je _start
+    mov [q], rbx
+
+printmenu:
+    WRITE menu, menulen
+    READ choice, 2
+
+    cmp byte [choice], '1'
+    je succadd
+
+    cmp byte [choice], '2'
+    je shiftnadd
+
+    cmp byte [choice], '3'
+    je exit
+
+    WRITE msg4, len4
+    jmp printmenu
+
+; Successive Addition Method
+succadd:
+    mov rax, [p]
+    mov rbx, [q]
+    xor rdx, rdx
+    
+    ; Ensure we multiply smaller number of times
+    cmp rax, rbx
+    jb .smaller_a
+    xchg rax, rbx
+    
+.smaller_a:
+    test rbx, rbx
+    jz .zero_result
+    
+    mov rcx, rbx
+    xor rbx, rbx
+    
+.add_loop:
+    add rbx, rax
+    dec rcx
+    jnz .add_loop
+    
+.done:
+    mov [result], rbx
+    WRITE msg3, len3
+    mov rbx, [result]
+    call display
+    WRITE newline, nllen
+    jmp printmenu
+    
+.zero_result:
+    xor rbx, rbx
+    jmp .done
+
+; Shift and Add Method (Booth's algorithm simplified)
+shiftnadd:
+    mov rax, [p]        ; Multiplicand
+    mov rbx, [q]        ; Multiplier
+    xor rdx, rdx        ; High part of result
+    xor rcx, rcx        ; Result low part
+    
+    test rbx, rbx
+    jz .zero_result
+    
+    mov r8, 64          ; 64-bit multiplication
+    
+.shift_loop:
+    shr rbx, 1          ; Check LSB
+    jnc .no_add
+    
+    add rdx, rax        ; Add multiplicand to high part
+    
+.no_add:
+    shr rdx, 1          ; Shift right high part
+    rcr rcx, 1          ; Shift right low part with carry
+    
+    dec r8
+    jnz .shift_loop
+    
+    ; rdx:rcx contains the 128-bit result
+    mov [temp], rdx
+    mov [result], rcx
+    
+    WRITE msg3, len3
+    mov rbx, [temp]
+    call display
+    WRITE newline, nllen
+    mov rbx, [result]
+    call display
+    WRITE newline, nllen
+    jmp printmenu
+    
+.zero_result:
+    xor rbx, rbx
+    mov [result], rbx
+    WRITE msg3, len3
+    mov rbx, [result]
+    call display
+    WRITE newline, nllen
+    jmp printmenu
+
+exit:
+    EXIT
+
+; Accept hexadecimal input with validation
+accept_input:
+    READ char_buff, 17
+    dec rax
+    cmp rax, 0
+    jle input_error
+    cmp rax, 16
+    jg input_error
+    
+    mov [actl], rax
+    mov rsi, char_buff
+    xor rbx, rbx
+
+input_loop:
+    shl rbx, 4
+    mov dl, byte [rsi]
+    
+    ; Validate hex digit
+    cmp dl, '0'
+    jb input_error
+    cmp dl, '9'
+    jbe input_digit
+    cmp dl, 'A'
+    jb input_error
+    cmp dl, 'F'
+    jbe input_upper
+    cmp dl, 'a'
+    jb input_error
+    cmp dl, 'f'
+    ja input_error
+    
+    ; Lowercase hex
+    sub dl, 32
+    
+input_upper:
+    sub dl, 7
+    
+input_digit:
+    sub dl, '0'
+    add rbx, rdx
+    inc rsi
+    dec qword [actl]
+    jnz input_loop
+    mov rax, 1
+    ret
+
+input_error:
+    WRITE msg5, len5
+    mov rax, 0
+    ret
+
+; Display hexadecimal output
+display:
+    push rsi
+    push rcx
+    push rdx
+    mov rsi, char_buff
+    mov rcx, 16
+
+display_loop:
+    rol rbx, 4
+    mov dl, bl
+    and dl, 0Fh
+    cmp dl, 9
+    jbe display_add30
+    add dl, 7
+display_add30:
+    add dl, '0'
+    mov byte [rsi], dl
+    inc rsi
+    dec rcx
+    jnz display_loop
+
+    WRITE char_buff, 16
+    pop rdx
+    pop rcx
+    pop rsi
+    ret
+
+
+; String Operations: Length, Copy, Concat, Reverse, Compare, Palindrome, Substring
+
+%macro WRITE 2
+    push rax
+    push rdi
+    push rsi
+    push rdx
+    mov rax, 1
+    mov rdi, 1
+    mov rsi, %1
+    mov rdx, %2
+    syscall
+    pop rdx
+    pop rsi
+    pop rdi
+    pop rax
+%endmacro
+
+%macro READ 2
+    push rdi
+    push rsi
+    push rdx
+    mov rax, 0
+    mov rdi, 0
+    mov rsi, %1
+    mov rdx, %2
+    syscall
+    pop rdx
+    pop rsi
+    pop rdi
+%endmacro
+
+%macro EXIT 0
+    mov rax, 60
+    mov rdi, 0
+    syscall
+%endmacro
+
+section .data
+msg1 db "Enter first string: "
+len1 equ $-msg1
+
+msg2 db "Enter second string: "
+len2 equ $-msg2
+
+menu db 10,"1. Length",10,"2. Copy",10,"3. Concat",10,"4. Reverse",10
+     db "5. Compare",10,"6. Palindrome",10,"7. Substring",10,"8. Exit",10
+     db "Enter choice: "
+lenm equ $-menu
+
+msg3 db 10,"Length: "
+len3 equ $-msg3
+
+msg5 db 10,"Copied string: "
+len5 equ $-msg5
+
+msg6 db 10,"Concatenated string: "
+len6 equ $-msg6
+
+msg7 db 10,"Reversed string: "
+len7 equ $-msg7
+
+msg8 db 10,"Strings are equal",10
+len8 equ $-msg8
+
+msg9 db 10,"Strings are not equal",10
+len9 equ $-msg9
+
+msg10 db 10,"String is palindrome",10
+len10 equ $-msg10
+
+msg11 db 10,"String is not palindrome",10
+len11 equ $-msg11
+
+msg12 db 10,"Substring found at position: "
+len12 equ $-msg12
+
+msg13 db 10,"Substring not found",10
+len13 equ $-msg13
+
+newline db 10
+nllen equ $-newline
+
+section .bss
+str1        resb 50
+str2        resb 50
+str3        resb 100
+temp_buf    resb 20
+choice      resb 2
+len         resq 1
+pos         resq 1
+temp_char   resb 1
+
+section .text
+global _start
+
+_start:
+printmenu:
+    WRITE menu, lenm
+    READ choice, 2
+
+    cmp byte [choice], '1'
+    je strlen
+    cmp byte [choice], '2'
+    je strcpy
+    cmp byte [choice], '3'
+    je strcat
+    cmp byte [choice], '4'
+    je strrev
+    cmp byte [choice], '5'
+    je strcmp
+    cmp byte [choice], '6'
+    je strpal
+    cmp byte [choice], '7'
+    je strsub
+    cmp byte [choice], '8'
+    je exit
+    jmp printmenu
+
+; 1. String Length
+strlen:
+    WRITE msg1, len1
+    READ str1, 50
+    
+    ; Calculate length
+    xor rcx, rcx
+strlen_loop:
+    cmp byte [str1 + rcx], 10
+    je strlen_done
+    inc rcx
+    jmp strlen_loop
+strlen_done:
+    mov [len], rcx
+    
+    WRITE msg3, len3
+    
+    ; Display length in decimal
+    mov rax, [len]
+    call display_decimal
+    WRITE newline, nllen
+    jmp printmenu
+
+; 2. String Copy
+strcpy:
+    WRITE msg1, len1
+    READ str1, 50
+    
+    ; Copy string
+    mov rsi, str1
+    mov rdi, str2
+copy_loop:
+    mov al, [rsi]
+    mov [rdi], al
+    inc rsi
+    inc rdi
+    cmp al, 10
+    jne copy_loop
+    
+    WRITE msg5, len5
+    WRITE str2, 50
+    jmp printmenu
+
+; 3. String Concatenation
+strcat:
+    WRITE msg1, len1
+    READ str1, 50
+    WRITE msg2, len2
+    READ str2, 50
+    
+    ; Copy first string
+    mov rsi, str1
+    mov rdi, str3
+cat_first:
+    mov al, [rsi]
+    cmp al, 10
+    je cat_first_done
+    mov [rdi], al
+    inc rsi
+    inc rdi
+    jmp cat_first
+cat_first_done:
+    
+    ; Copy second string
+    mov rsi, str2
+cat_second:
+    mov al, [rsi]
+    cmp al, 10
+    je cat_second_done
+    mov [rdi], al
+    inc rsi
+    inc rdi
+    jmp cat_second
+cat_second_done:
+    
+    mov byte [rdi], 10
+    
+    WRITE msg6, len6
+    WRITE str3, 100
+    jmp printmenu
+
+; 4. String Reverse
+strrev:
+    WRITE msg1, len1
+    READ str1, 50
+    
+    ; Find length
+    xor rcx, rcx
+rev_len:
+    cmp byte [str1 + rcx], 10
+    je rev_len_done
+    inc rcx
+    jmp rev_len
+rev_len_done:
+    
+    ; Reverse in place
+    test rcx, rcx
+    jz rev_done
+    
+    mov rsi, str1
+    lea rdi, [str1 + rcx - 1]
+rev_loop:
+    cmp rsi, rdi
+    jge rev_done
+    mov al, [rsi]
+    mov bl, [rdi]
+    mov [rsi], bl
+    mov [rdi], al
+    inc rsi
+    dec rdi
+    jmp rev_loop
+rev_done:
+    
+    WRITE msg7, len7
+    WRITE str1, 50
+    jmp printmenu
+
+; 5. String Compare
+strcmp:
+    WRITE msg1, len1
+    READ str1, 50
+    WRITE msg2, len2
+    READ str2, 50
+    
+    mov rsi, str1
+    mov rdi, str2
+cmp_loop:
+    mov al, [rsi]
+    mov bl, [rdi]
+    cmp al, bl
+    jne not_equal
+    cmp al, 10
+    je equal
+    inc rsi
+    inc rdi
+    jmp cmp_loop
+equal:
+    WRITE msg8, len8
+    jmp printmenu
+not_equal:
+    WRITE msg9, len9
+    jmp printmenu
+
+; 6. Palindrome Check
+strpal:
+    WRITE msg1, len1
+    READ str1, 50
+    
+    ; Find length
+    xor rcx, rcx
+pal_len:
+    cmp byte [str1 + rcx], 10
+    je pal_len_done
+    inc rcx
+    jmp pal_len
+pal_len_done:
+    
+    test rcx, rcx
+    jz is_palindrome
+    
+    mov rsi, str1
+    lea rdi, [str1 + rcx - 1]
+pal_check:
+    cmp rsi, rdi
+    jge is_palindrome
+    mov al, [rsi]
+    mov bl, [rdi]
+    cmp al, bl
+    jne not_palindrome
+    inc rsi
+    dec rdi
+    jmp pal_check
+    
+is_palindrome:
+    WRITE msg10, len10
+    jmp printmenu
+    
+not_palindrome:
+    WRITE msg11, len11
+    jmp printmenu
+
+; 7. Substring Search
+strsub:
+    WRITE msg1, len1
+    READ str1, 50
+    WRITE msg2, len2
+    READ str2, 50
+    
+    ; Get lengths
+    xor rcx, rcx
+main_len:
+    cmp byte [str1 + rcx], 10
+    je main_len_done
+    inc rcx
+    jmp main_len
+main_len_done:
+    
+    xor rdx, rdx
+sub_len:
+    cmp byte [str2 + rdx], 10
+    je sub_len_done
+    inc rdx
+    jmp sub_len
+sub_len_done:
+    
+    ; Check if substring is longer than main string
+    cmp rdx, rcx
+    jg not_found
+    test rdx, rdx
+    jz not_found
+    
+    ; Search for substring
+    xor rbx, rbx  ; main string index
+    
+search_outer:
+    ; Check if enough characters remain
+    mov rax, rbx
+    add rax, rdx
+    cmp rax, rcx
+    jg not_found
+    
+    ; Compare substring
+    xor r8, r8    ; substring index
+    
+search_inner:
+    mov al, [str1 + rbx + r8]
+    mov byte [temp_char], al
+    mov al, [str2 + r8]
+    cmp [temp_char], al
+    jne next_position
+    
+    inc r8
+    cmp r8, rdx
+    jl search_inner
+    
+    ; Found substring
+    mov rax, rbx
+    inc rax  ; 1-based position
+    mov [pos], rax
+    
+    WRITE msg12, len12
+    mov rax, [pos]
+    call display_decimal
+    WRITE newline, nllen
+    jmp printmenu
+    
+next_position:
+    inc rbx
+    jmp search_outer
+    
+not_found:
+    WRITE msg13, len13
+    jmp printmenu
+
+exit:
+    EXIT
+
+; Display decimal number
+display_decimal:
+    push rbx
+    push rdi
+    push rdx
+    
+    mov rbx, 10
+    mov rdi, temp_buf + 19
+    mov byte [rdi], 0
+    
+convert_decimal:
+    dec rdi
+    xor rdx, rdx
+    div rbx
+    add dl, '0'
+    mov [rdi], dl
+    test rax, rax
+    jnz convert_decimal
+    
+    mov rsi, rdi
+    mov rdx, temp_buf + 20
+    sub rdx, rsi
+    WRITE rsi, rdx
+    
+    pop rdx
+    pop rdi
+    pop rbx
+    ret
+
+
+; Quadratic Equation Solver: ax² + bx + c = 0
+; Uses C library functions for I/O
+
+extern printf
+extern scanf
+extern sqrt
+extern fabs
+
+section .data
+    title      db 10,"=== QUADRATIC EQUATION SOLVER ===",10
+               db "Solves: ax² + bx + c = 0",10,10,0
+    
+    prompt_a   db "Enter coefficient a: ",0
+    prompt_b   db "Enter coefficient b: ",0
+    prompt_c   db "Enter coefficient c: ",0
+    
+    disc_msg   db 10,"Discriminant (D = b² - 4ac): %.6f",10,0
+    
+    real_distinct db 10,"Real and Distinct Roots:",10,0
+    real_equal    db 10,"Real and Equal Roots:",10,0
+    complex_roots db 10,"Complex Conjugate Roots:",10,0
+    
+    root1_msg  db "Root 1: ",0
+    root2_msg  db "Root 2: ",0
+    
+    real_part_msg db "Real part: ",0
+    imag_part_msg db "Imaginary part: ",0
+    
+    plus_minus db " ± ",0
+    i_symbol   db "i",0
+    newline    db 10,0
+    
+    fmt_float  db "%lf",0
+    fmt_result db "%.6f",0
+    fmt_complex db "%.6f %s %.6f%s",10,0
+    fmt_two    db "%.6f",10,0
+    
+    two        dq 2.0
+    four       dq 4.0
+    zero       dq 0.0
+
+section .bss
+    a          resq 1
+    b          resq 1
+    c          resq 1
+    disc       resq 1
+    sqrt_disc  resq 1
+    two_a      resq 1
+    root1      resq 1
+    root2      resq 1
+    real_part  resq 1
+    imag_part  resq 1
+
+section .text
+global main
+
+main:
+    push rbp
+    mov rbp, rsp
+    
+    ; Print title
+    mov rdi, title
+    xor rax, rax
+    call printf
+    
+    ; Get coefficient a
+    mov rdi, prompt_a
+    xor rax, rax
+    call printf
+    
+    mov rdi, fmt_float
+    mov rsi, a
+    xor rax, rax
+    call scanf
+    
+    ; Get coefficient b
+    mov rdi, prompt_b
+    xor rax, rax
+    call printf
+    
+    mov rdi, fmt_float
+    mov rsi, b
+    xor rax, rax
+    call scanf
+    
+    ; Get coefficient c
+    mov rdi, prompt_c
+    xor rax, rax
+    call printf
+    
+    mov rdi, fmt_float
+    mov rsi, c
+    xor rax, rax
+    call scanf
+    
+    ; Calculate discriminant: D = b² - 4ac
+    movsd xmm0, [b]
+    mulsd xmm0, xmm0           ; b²
+    
+    movsd xmm1, [a]
+    mulsd xmm1, [c]            ; a*c
+    mulsd xmm1, [four]         ; 4ac
+    
+    subsd xmm0, xmm1           ; b² - 4ac
+    movsd [disc], xmm0
+    
+    ; Print discriminant
+    mov rdi, disc_msg
+    movsd xmm0, [disc]
+    mov rax, 1
+    call printf
+    
+    ; Check discriminant value
+    movsd xmm0, [disc]
+    movsd xmm1, [zero]
+    comisd xmm0, xmm1
+    
+    je discriminant_zero
+    jb discriminant_negative
+    
+    ; Case 1: D > 0 (Real and distinct roots)
+    mov rdi, real_distinct
+    xor rax, rax
+    call printf
+    
+    ; Calculate sqrt(D)
+    movsd xmm0, [disc]
+    call sqrt
+    movsd [sqrt_disc], xmm0
+    
+    ; Calculate 2a
+    movsd xmm0, [a]
+    addsd xmm0, [a]            ; 2a
+    movsd [two_a], xmm0
+    
+    ; Root 1 = (-b + sqrt(D)) / (2a)
+    movsd xmm0, [b]
+    xorpd xmm1, xmm1
+    subsd xmm1, xmm0           ; -b
+    addsd xmm1, [sqrt_disc]    ; -b + sqrt(D)
+    divsd xmm1, [two_a]        ; / (2a)
+    movsd [root1], xmm1
+    
+    ; Root 2 = (-b - sqrt(D)) / (2a)
+    movsd xmm0, [b]
+    xorpd xmm1, xmm1
+    subsd xmm1, xmm0           ; -b
+    subsd xmm1, [sqrt_disc]    ; -b - sqrt(D)
+    divsd xmm1, [two_a]        ; / (2a)
+    movsd [root2], xmm1
+    
+    ; Print root 1
+    mov rdi, root1_msg
+    xor rax, rax
+    call printf
+    
+    mov rdi, fmt_two
+    movsd xmm0, [root1]
+    mov rax, 1
+    call printf
+    
+    ; Print root 2
+    mov rdi, root2_msg
+    xor rax, rax
+    call printf
+    
+    mov rdi, fmt_two
+    movsd xmm0, [root2]
+    mov rax, 1
+    call printf
+    
+    jmp exit_program
+
+discriminant_zero:
+    ; Case 2: D = 0 (Real and equal roots)
+    mov rdi, real_equal
+    xor rax, rax
+    call printf
+    
+    ; Calculate 2a
+    movsd xmm0, [a]
+    addsd xmm0, [a]            ; 2a
+    movsd [two_a], xmm0
+    
+    ; Root = -b / (2a)
+    movsd xmm0, [b]
+    xorpd xmm1, xmm1
+    subsd xmm1, xmm0           ; -b
+    divsd xmm1, [two_a]        ; / (2a)
+    movsd [root1], xmm1
+    movsd [root2], xmm1
+    
+    ; Print root 1
+    mov rdi, root1_msg
+    xor rax, rax
+    call printf
+    
+    mov rdi, fmt_two
+    movsd xmm0, [root1]
+    mov rax, 1
+    call printf
+    
+    ; Print root 2
+    mov rdi, root2_msg
+    xor rax, rax
+    call printf
+    
+    mov rdi, fmt_two
+    movsd xmm0, [root2]
+    mov rax, 1
+    call printf
+    
+    jmp exit_program
+
+discriminant_negative:
+    ; Case 3: D < 0 (Complex conjugate roots)
+    mov rdi, complex_roots
+    xor rax, rax
+    call printf
+    
+    ; Calculate sqrt(|D|)
+    movsd xmm0, [disc]
+    call fabs                  ; |D|
+    call sqrt                  ; sqrt(|D|)
+    movsd [sqrt_disc], xmm0
+    
+    ; Calculate 2a
+    movsd xmm0, [a]
+    addsd xmm0, [a]            ; 2a
+    movsd [two_a], xmm0
+    
+    ; Real part = -b / (2a)
+    movsd xmm0, [b]
+    xorpd xmm1, xmm1
+    subsd xmm1, xmm0           ; -b
+    divsd xmm1, [two_a]        ; / (2a)
+    movsd [real_part], xmm1
+    
+    ; Imaginary part = sqrt(|D|) / (2a)
+    movsd xmm0, [sqrt_disc]
+    divsd xmm0, [two_a]        ; / (2a)
+    movsd [imag_part], xmm0
+    
+    ; Print root 1: real + imag*i
+    mov rdi, root1_msg
+    xor rax, rax
+    call printf
+    
+    mov rdi, fmt_complex
+    movsd xmm0, [real_part]
+    mov rsi, plus_minus
+    movsd xmm1, [imag_part]
+    mov rdx, i_symbol
+    mov rax, 2
+    call printf
+    
+    ; Print root 2: real - imag*i
+    mov rdi, root2_msg
+    xor rax, rax
+    call printf
+    
+    mov rdi, fmt_complex
+    movsd xmm0, [real_part]
+    mov rsi, plus_minus
+    movsd xmm1, [imag_part]
+    mov rdx, i_symbol
+    mov rax, 2
+    call printf
+
+exit_program:
+    ; Print newline
+    mov rdi, newline
+    xor rax, rax
+    call printf
+    
+    mov rsp, rbp
+    pop rbp
+    xor rax, rax
+    ret
+
